@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>개인 재무 현황</title>
+<meta name="description" content="자산·부채와 월별 가계부를 한 화면에서 관리하는 개인용 재무 앱. 기록은 이 기기 브라우저에만 저장됩니다.">
+<meta name="theme-color" content="#F2F4F6">
+<meta name="color-scheme" content="light">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="재무현황">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div id="app">
+  <header class="app-header">
+    <h1 id="header-title">대시보드</h1>
+    <p id="header-sub">자산과 이번 달 흐름을 한눈에</p>
+  </header>
+
+  <main class="view" id="view"></main>
+
+  <nav class="tabbar" role="tablist" aria-label="주요 메뉴">
+    <button type="button" class="tab is-active" role="tab" aria-selected="true" data-action="tab" data-tab="dashboard">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3.4" y="12.4" width="4.6" height="8.2" rx="1.6"/>
+        <rect x="9.7" y="7.2" width="4.6" height="13.4" rx="1.6"/>
+        <rect x="16" y="3.4" width="4.6" height="17.2" rx="1.6"/>
+      </svg>
+      <span>대시보드</span>
+    </button>
+    <button type="button" class="tab" role="tab" aria-selected="false" data-action="tab" data-tab="assets">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3.6 8.4A2.6 2.6 0 0 1 6.2 5.8h11.6a2.6 2.6 0 0 1 2.6 2.6v9A2.6 2.6 0 0 1 17.8 20H6.2a2.6 2.6 0 0 1-2.6-2.6V8.4Z"/>
+        <path d="M3.6 9.6h16.8"/>
+        <circle cx="16.4" cy="14.8" r="1.1" fill="currentColor" stroke="none"/>
+      </svg>
+      <span>자산·부채</span>
+    </button>
+    <button type="button" class="tab" role="tab" aria-selected="false" data-action="tab" data-tab="monthly">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3.4" y="5.2" width="17.2" height="15.4" rx="3.2"/>
+        <path d="M3.4 10.2h17.2"/>
+        <path d="M8.2 3.4v3.4M15.8 3.4v3.4"/>
+        <circle cx="8.4" cy="14.6" r="0.95" fill="currentColor" stroke="none"/>
+        <circle cx="12" cy="14.6" r="0.95" fill="currentColor" stroke="none"/>
+      </svg>
+      <span>가계부</span>
+    </button>
+    <button type="button" class="tab" role="tab" aria-selected="false" data-action="tab" data-tab="settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3.1"/>
+        <path d="M12 3.6v2.1M12 18.3v2.1M20.4 12h-2.1M5.7 12H3.6M17.9 6.1l-1.5 1.5M7.6 16.4l-1.5 1.5M17.9 17.9l-1.5-1.5M7.6 7.6 6.1 6.1"/>
+      </svg>
+      <span>설정</span>
+    </button>
+  </nav>
+</div>
+
+<div class="sheet-root" id="sheet-root" aria-hidden="true"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="import-file" accept="application/json,.json" hidden>
+
+<noscript>
+  <p style="padding:24px;font-size:15px;">이 앱은 자바스크립트가 필요합니다. 사파리 설정에서 자바스크립트를 켜 주세요.</p>
+</noscript>
+
+<script src="./calc.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
