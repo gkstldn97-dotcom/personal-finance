@@ -1,7 +1,8 @@
-/* sw.js — 앱 껍데기만 캐시해서 오프라인에서도 바로 뜨게 한다.
+/* sw.js — 앱 껍데기를 캐시해 오프라인에서도 바로 뜨게 한다.
+ * 캐시를 먼저 보여 주고(빠른 실행) 뒤에서 최신 파일로 조용히 갱신한다.
  * 사용자 기록(localStorage)은 여기서 다루지 않는다.
  */
-var CACHE = 'pf-cache-v1.0.0';
+var CACHE = 'pf-cache-v1.0.1';
 var ASSETS = [
   './',
   './index.html',
@@ -47,8 +48,7 @@ self.addEventListener('fetch', function (event) {
 
   event.respondWith(
     caches.match(request, { ignoreSearch: true }).then(function (hit) {
-      if (hit) { return hit; }
-      return fetch(request).then(function (response) {
+      var network = fetch(request).then(function (response) {
         if (response && response.status === 200 && response.type === 'basic') {
           var copy = response.clone();
           caches.open(CACHE).then(function (cache) { cache.put(request, copy); });
@@ -58,8 +58,9 @@ self.addEventListener('fetch', function (event) {
         if (request.mode === 'navigate') {
           return caches.match('./index.html');
         }
-        return new Response('', { status: 504, statusText: 'offline' });
+        return hit || new Response('', { status: 504, statusText: 'offline' });
       });
+      return hit || network;
     })
   );
 });
