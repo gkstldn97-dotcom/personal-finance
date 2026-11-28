@@ -2,7 +2,7 @@
  * 캐시를 먼저 보여 주고(빠른 실행) 뒤에서 최신 파일로 조용히 갱신한다.
  * 사용자 기록(localStorage)은 여기서 다루지 않는다.
  */
-var CACHE = 'pf-cache-v1.0.2';
+var CACHE = 'pf-cache-v1.0.3';
 var ASSETS = [
   './',
   './index.html',
@@ -18,7 +18,13 @@ var ASSETS = [
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE).then(function (cache) {
-      return cache.addAll(ASSETS);
+      // 설치 시에는 브라우저 HTTP 캐시를 쓰지 않고 파일을 새로 받아 둔다
+      return Promise.all(ASSETS.map(function (url) {
+        return fetch(new Request(url, { cache: 'reload' })).then(function (response) {
+          if (response && response.status === 200) { return cache.put(url, response); }
+          return null;
+        }).catch(function () { return null; });
+      }));
     }).then(function () {
       return self.skipWaiting();
     })
