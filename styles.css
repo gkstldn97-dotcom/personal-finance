@@ -36,6 +36,8 @@ body {
     "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
   font-size: 16px;
   line-height: 1.45;
+  word-break: keep-all;
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
   overscroll-behavior-y: none;
 }
