@@ -195,7 +195,7 @@
     html += '<div class="kpi-row">' +
       stat('총자산', PF.formatShort(s.assets)) +
       stat('총부채', PF.formatShort(s.debt), 'red') +
-      stat('순자산', PF.formatShort(s.net)) +
+      stat('부채비율', PF.formatPercent(s.debtRatio)) +
       '</div>';
 
     html += '<section class="card chart-card">' +

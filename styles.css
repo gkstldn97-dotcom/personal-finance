@@ -762,6 +762,9 @@ svg { display: block; }
   left: 0;
   right: 0;
   bottom: 0;
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
   max-height: 92vh;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
