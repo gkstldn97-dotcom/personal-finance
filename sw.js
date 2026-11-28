@@ -2,7 +2,7 @@
  * 캐시를 먼저 보여 주고(빠른 실행) 뒤에서 최신 파일로 조용히 갱신한다.
  * 사용자 기록(localStorage)은 여기서 다루지 않는다.
  */
-var CACHE = 'pf-cache-v1.0.1';
+var CACHE = 'pf-cache-v1.0.2';
 var ASSETS = [
   './',
   './index.html',
@@ -48,7 +48,8 @@ self.addEventListener('fetch', function (event) {
 
   event.respondWith(
     caches.match(request, { ignoreSearch: true }).then(function (hit) {
-      var network = fetch(request).then(function (response) {
+      // 브라우저 HTTP 캐시(깃허브 Pages 10분)를 건너뛰고 서버에 최신 여부를 확인한다
+      var network = fetch(request, { cache: 'no-cache' }).then(function (response) {
         if (response && response.status === 200 && response.type === 'basic') {
           var copy = response.clone();
           caches.open(CACHE).then(function (cache) { cache.put(request, copy); });
