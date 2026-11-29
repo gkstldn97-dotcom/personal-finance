@@ -2,7 +2,7 @@
  * 캐시를 먼저 보여 주고(빠른 실행) 뒤에서 최신 파일로 조용히 갱신한다.
  * 사용자 기록(localStorage)은 여기서 다루지 않는다.
  */
-var CACHE = 'pf-cache-v1.1.0';
+var CACHE = 'pf-cache-v1.1.1';
 var ASSETS = [
   './',
   './index.html',
@@ -58,16 +58,21 @@ self.addEventListener('fetch', function (event) {
       var network = fetch(request, { cache: 'no-cache' }).then(function (response) {
         if (response && response.status === 200 && response.type === 'basic') {
           var copy = response.clone();
-          caches.open(CACHE).then(function (cache) { cache.put(request, copy); });
+          // 저장까지 끝난 뒤에 응답을 돌려주고, waitUntil 로 서비스 워커가 중간에 꺼지지 않게 한다
+          return caches.open(CACHE).then(function (cache) {
+            return cache.put(request, copy);
+          }).then(function () { return response; });
         }
         return response;
-      }).catch(function () {
+      });
+      // 캐시를 바로 보여 줘도, 뒤에서 받은 최신 파일이 실제로 저장되도록 유지
+      event.waitUntil(network.catch(function () { return null; }));
+      return hit || network.catch(function () {
         if (request.mode === 'navigate') {
           return caches.match('./index.html');
         }
-        return hit || new Response('', { status: 504, statusText: 'offline' });
+        return new Response('', { status: 504, statusText: 'offline' });
       });
-      return hit || network;
     })
   );
 });
