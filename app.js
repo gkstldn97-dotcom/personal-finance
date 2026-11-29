@@ -83,11 +83,11 @@
   }
 
   function dayAriaLabel(date, totals) {
-    var parts = [PF.dateLabel(date), PF.weekdayLabel(date) + '요일', PF.formatWon(0)];
-    if (totals && totals.expense > 0) { parts[2] = '지출 ' + PF.formatWon(totals.expense); }
-    if (totals && totals.income > 0) { parts[2] += ' 수입 ' + PF.formatWon(totals.income); }
-    if (!totals || (!totals.expense && !totals.income && !totals.saving)) { parts[2] = '기록 없음'; }
-    return parts.join(' ');
+    var bits = [];
+    if (totals && totals.expense > 0) { bits.push('지출 ' + PF.formatWon(totals.expense)); }
+    if (totals && totals.income > 0) { bits.push('수입 ' + PF.formatWon(totals.income)); }
+    if (totals && totals.saving > 0) { bits.push('저축 ' + PF.formatWon(totals.saving)); }
+    return PF.dateLabel(date) + ' ' + PF.weekdayLabel(date) + '요일 ' + (bits.length ? bits.join(' ') : '기록 없음');
   }
 
   function dayCellHTML(date, totals, weekday) {

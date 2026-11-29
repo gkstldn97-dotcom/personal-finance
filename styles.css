@@ -183,7 +183,12 @@ svg { display: block; }
 .kpi-row .stat {
   background: var(--card);
   border-radius: 16px;
-  padding: 13px 12px;
+  padding: 13px 11px;
+}
+
+.kpi-row .stat-value {
+  font-size: 13.5px;
+  letter-spacing: -0.045em;
 }
 
 .stat-label {
