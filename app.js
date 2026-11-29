@@ -7,7 +7,7 @@
 
   var KEY = 'pf.data.v1';
   var state = null;
-  var ui = { tab: 'dashboard', month: PF.monthKey(), sheetCat: 'cash', sheetType: 'variable' };
+  var ui = { tab: 'dashboard', month: PF.monthKey(), sheetCat: 'cash', sheetType: 'variable', selDate: PF.dateKey(), undated: false };
   var pendingConfirm = null;
   var toastTimer = null;
 
@@ -65,6 +65,124 @@
     var d = new Date();
     function p(n) { return (n < 10 ? '0' : '') + n; }
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+
+  var WEEK_LABELS = ['일', '월', '화', '수', '목', '금', '토'];
+
+  /* ---------------- 달력 ---------------- */
+
+  function typeDef(key) {
+    var def = null;
+    PF.FLOW_TYPES.forEach(function (t) { if (t.key === key) { def = t; } });
+    return def || { key: key, label: String(key || ''), color: '#8B95A1' };
+  }
+
+  function typeTagHTML(key) {
+    var def = typeDef(key);
+    return '<span class="mini-tag" style="color:' + def.color + ';background:' + hexA(def.color, 0.11) + '">' + esc(def.label) + '</span>';
+  }
+
+  function dayAriaLabel(date, totals) {
+    var parts = [PF.dateLabel(date), PF.weekdayLabel(date) + '요일', PF.formatWon(0)];
+    if (totals && totals.expense > 0) { parts[2] = '지출 ' + PF.formatWon(totals.expense); }
+    if (totals && totals.income > 0) { parts[2] += ' 수입 ' + PF.formatWon(totals.income); }
+    if (!totals || (!totals.expense && !totals.income && !totals.saving)) { parts[2] = '기록 없음'; }
+    return parts.join(' ');
+  }
+
+  function dayCellHTML(date, totals, weekday) {
+    var cls = 'cal-day';
+    if (weekday === 0) { cls += ' sun'; }
+    if (weekday === 6) { cls += ' sat'; }
+    if (date === PF.dateKey()) { cls += ' is-today'; }
+    if (date === ui.selDate) { cls += ' is-sel'; }
+    var lines = '';
+    if (totals && totals.expense > 0) {
+      lines += '<span class="cal-out">-' + PF.formatCompactAmount(totals.expense) + '</span>';
+    }
+    if (totals && totals.income > 0) {
+      lines += '<span class="cal-in">+' + PF.formatCompactAmount(totals.income) + '</span>';
+    } else if (totals && totals.saving > 0) {
+      lines += '<span class="cal-save">+' + PF.formatCompactAmount(totals.saving) + '</span>';
+    }
+    return '<button type="button" class="' + cls + '" data-action="pick-day" data-date="' + date + '" aria-label="' + esc(dayAriaLabel(date, totals)) + '">' +
+      '<span class="cal-num">' + parseInt(date.slice(8, 10), 10) + '</span>' + lines + '</button>';
+  }
+
+  function dayRowsHTML(items, emptyText) {
+    if (!items.length) { return '<div class="dd-empty">' + esc(emptyText) + '</div>'; }
+    return '<div class="dd-list">' + items.map(function (it) {
+      var def = typeDef(it.type);
+      var amt = PF.toAmount(it.amount);
+      return '<button type="button" class="dd-row" data-action="edit-flow" data-id="' + esc(it.id) + '">' +
+        typeTagHTML(it.type) +
+        '<span class="dd-name">' + esc(it.name) + '</span>' +
+        '<span class="dd-amt" style="color:' + (def.key === 'income' ? '#3182F6' : '') + '">' + PF.formatWon(amt) + '</span>' +
+        '</button>';
+    }).join('') + '</div>';
+  }
+
+  function dayDetailHTML(m, totals, undated) {
+    var html = '';
+
+    if (!ui.selDate) {
+      html += '<div class="cal-hint">달력에서 날짜를 누르면 그날 쓴 항목과 금액이 여기에 나와요.</div>';
+    } else {
+      var t = totals[ui.selDate] || { expense: 0, income: 0, saving: 0 };
+      var bits = [];
+      if (t.expense > 0) { bits.push('지출 ' + PF.formatWon(t.expense)); }
+      if (t.income > 0) { bits.push('수입 ' + PF.formatWon(t.income)); }
+      if (t.saving > 0) { bits.push('저축 ' + PF.formatWon(t.saving)); }
+      var items = PF.itemsOnDate(m.items, ui.selDate);
+      html += '<div class="day-detail">' +
+        '<div class="dd-head">' +
+          '<div class="dd-title"><b>' + PF.dateLabel(ui.selDate) + '</b>' +
+          '<span class="dd-wd">' + PF.weekdayLabel(ui.selDate) + '요일</span></div>' +
+          '<div class="dd-right">' +
+            '<span class="dd-sum">' + (bits.length ? bits.join(' · ') : '기록 없음') + '</span>' +
+            '<button type="button" class="add-btn" data-action="add-day-flow" data-date="' + ui.selDate + '" aria-label="이 날 내역 추가">+</button>' +
+          '</div>' +
+        '</div>' +
+        dayRowsHTML(items, '이 날은 기록이 없어요. + 로 바로 넣을 수 있어요.') +
+        '</div>';
+    }
+
+    if (undated.length) {
+      html += '<button type="button" class="undated-note" data-action="toggle-undated" aria-expanded="' + (ui.undated ? 'true' : 'false') + '">' +
+        (ui.undated ? '날짜 없는 내역 접기' : '날짜 없는 내역 ' + undated.length + '건 · 날짜 넣기') +
+        '<span class="undated-chev">' + (ui.undated ? '▲' : '▼') + '</span></button>';
+      if (ui.undated) {
+        html += '<div class="undated-box">' +
+          '<p class="undated-help">예전에 넣은 내역이라 날짜가 없어요. 항목을 누르면 날짜를 정할 수 있어요.</p>' +
+          dayRowsHTML(undated, '') + '</div>';
+      }
+    }
+    return html;
+  }
+
+  function calendarCard(m, sum) {
+    var days = PF.daysInMonth(ui.month);
+    var lead = PF.firstWeekdayOfMonth(ui.month);
+    var totals = PF.dayTotals(m, ui.month);
+    var i, date, cells = '';
+
+    for (i = 0; i < lead; i++) { cells += '<span class="cal-blank" aria-hidden="true"></span>'; }
+    for (i = 1; i <= days; i++) {
+      date = ui.month + '-' + (i < 10 ? '0' : '') + i;
+      cells += dayCellHTML(date, totals.byDate[date], (lead + i - 1) % 7);
+    }
+    var tail = (7 - ((lead + days) % 7)) % 7;
+    for (i = 0; i < tail; i++) { cells += '<span class="cal-blank" aria-hidden="true"></span>'; }
+
+    return '<section class="card cal-card">' +
+      '<div class="card-head"><h2>일별 지출</h2><span class="sub">날짜를 누르면 그날 내역</span></div>' +
+      monthBarHTML() +
+      '<div class="cal-week" aria-hidden="true">' + WEEK_LABELS.map(function (w) { return '<span>' + w + '</span>'; }).join('') + '</div>' +
+      '<div class="cal-grid">' + cells + '</div>' +
+      '<div class="cal-foot"><span>이 달 지출 <b>' + PF.formatShort(sum.expense) + '</b></span>' +
+        (sum.income > 0 ? '<span>수입 <b>' + PF.formatShort(sum.income) + '</b></span>' : '') + '</div>' +
+      dayDetailHTML(m, totals.byDate, totals.undated) +
+      '</section>';
   }
 
   /* ---------------- 저장 ---------------- */
@@ -166,8 +284,7 @@
     }).join('');
 
     return '<section class="card flow-card">' +
-      '<div class="card-head"><h2>월 수입 · 지출</h2></div>' +
-      monthBarHTML() +
+      '<div class="card-head"><h2>월 수입 · 지출</h2><span class="sub">' + PF.monthLabel(ui.month) + '</span></div>' +
       '<div class="flow-top">' +
         '<div><span class="flow-label">남은 금액</span>' +
           '<b class="flow-value' + (sum.balance < 0 ? ' red' : '') + '">' + PF.formatWon(sum.balance) + '</b></div>' +
@@ -181,7 +298,8 @@
 
   function renderDashboard() {
     var s = PF.assetSummary(state.assets);
-    var sum = PF.monthSummary(peekMonth(ui.month));
+    var m = peekMonth(ui.month);
+    var sum = PF.monthSummary(m);
     var segs = PF.donutSegments(s.byCat, s.assets);
     var html = '';
 
@@ -189,7 +307,8 @@
       '<div class="hero-top"><span class="hero-label">순자산</span>' +
       '<span class="hero-chip">부채비율 ' + PF.formatPercent(s.debtRatio) + '</span></div>' +
       '<div class="hero-value">' + PF.formatShort(s.net) + '</div>' +
-      '<div class="hero-meta">총자산 ' + PF.formatShort(s.assets) + ' · 부채 ' + PF.formatShort(s.debt) + '</div>' +
+      '<div class="hero-meta">총자산 ' + PF.formatShort(s.assets) + ' · 부채 ' + PF.formatShort(s.debt) +
+      (s.excludedCount > 0 ? ' · 제외 ' + PF.formatShort(s.excluded) : '') + '</div>' +
       '</div>';
 
     html += '<div class="kpi-row">' +
@@ -198,15 +317,19 @@
       stat('부채비율', PF.formatPercent(s.debtRatio)) +
       '</div>';
 
+    html += calendarCard(m, sum);
+    html += flowCardHTML(sum);
+
     html += '<section class="card chart-card">' +
       '<div class="card-head"><h2>자산 구성</h2>' +
       (s.assets > 0 ? '<span class="sub">4개 분류</span>' : '') + '</div>' +
       '<div class="donut-wrap">' + donutSVG(segs, '총자산', PF.formatShort(s.assets)) +
-      '<div class="legend">' + legendHTML(segs) + '</div></div>' +
+      '<div class="legend">' + legendHTML(segs) +
+      (s.excludedCount > 0 ? '<div class="legend-note">자산현황 제외 ' + PF.formatShort(s.excluded) + ' · ' + s.excludedCount + '개</div>' : '') +
+      '</div></div>' +
       (s.assets === 0 ? '<button type="button" class="text-btn wide" data-action="tab" data-tab="assets">자산 입력하러 가기</button>' : '') +
       '</section>';
 
-    html += flowCardHTML(sum);
     return html;
   }
 
@@ -214,14 +337,23 @@
 
   function assetRow(it, whole, isDebt) {
     var amt = PF.toAmount(it.amount);
-    var sub = amt > 0
-      ? (isDebt ? '총부채의 ' : '총자산의 ') + PF.formatPercent(PF.ratio(amt, whole))
-      : '금액을 입력하세요';
-    return '<button type="button" class="row" data-action="edit-asset" data-id="' + esc(it.id) + '">' +
-      '<span class="row-main"><span class="row-name">' + esc(it.name) + '</span>' +
-      '<span class="row-sub' + (amt > 0 ? '' : ' faint') + '">' + sub + '</span></span>' +
-      '<span class="row-amt' + (amt === 0 ? ' zero' : '') + (isDebt ? ' red' : '') + '">' + PF.formatWon(amt) + '</span>' +
-      '</button>';
+    var ex = !isDebt && PF.isExcluded(it);
+    var sub;
+    if (ex) {
+      sub = '자산현황 제외 · 합계에 넣지 않음';
+    } else if (amt > 0) {
+      sub = (isDebt ? '총부채의 ' : '총자산의 ') + PF.formatPercent(PF.ratio(amt, whole));
+    } else {
+      sub = '금액을 입력하세요';
+    }
+    return '<div class="asset-row">' +
+      '<button type="button" class="row" data-action="edit-asset" data-id="' + esc(it.id) + '">' +
+      '<span class="row-main"><span class="row-name' + (ex ? ' dim' : '') + '">' + esc(it.name) + '</span>' +
+      '<span class="row-sub' + (ex || amt === 0 ? ' faint' : '') + '">' + esc(sub) + '</span></span>' +
+      '<span class="row-amt' + (amt === 0 ? ' zero' : '') + (isDebt ? ' red' : '') + (ex ? ' dim' : '') + '">' + PF.formatWon(amt) + '</span>' +
+      '</button>' +
+      (isDebt ? '' : '<button type="button" class="ex-chip' + (ex ? ' is-on' : '') + '" data-action="toggle-exclude" data-id="' + esc(it.id) + '" aria-pressed="' + (ex ? 'true' : 'false') + '" aria-label="' + esc(it.name) + ' 자산현황 제외 전환">' + (ex ? '제외됨' : '제외') + '</button>') +
+      '</div>';
   }
 
   function renderAssets() {
@@ -233,18 +365,26 @@
       stat('부채비율', PF.formatPercent(s.debtRatio)) +
       '</div>';
 
+    if (s.excludedCount > 0) {
+      html += '<div class="notice soft">자산현황 제외 ' + PF.formatShort(s.excluded) + ' · ' + s.excludedCount +
+        '개 항목은 기입만 되어 있고 위 총자산 · 순자산 · 차트에 들어가지 않아요.</div>';
+    }
+
     if (s.assets === 0 && s.debt === 0) {
       html += '<div class="notice">항목을 눌러 금액을 넣으면 위 금액과 대시보드 차트가 채워져요.</div>';
     }
 
     PF.ASSET_CATS.forEach(function (c) {
-      var items = PF.filterBy(state.assets, 'cat', c.key);
+      var items = PF.sortByAmountAsc(PF.filterBy(state.assets, 'cat', c.key));
       var isDebt = c.key === 'debt';
       var whole = isDebt ? s.debt : s.assets;
+      var exSum = s.byCatExcluded[c.key] || 0;
       html += '<section class="section">' +
         '<div class="section-head">' +
           '<div class="section-title"><span class="dot" style="background:' + c.color + '"></span>' + esc(c.label) + '</div>' +
-          '<div class="section-right"><span class="section-total' + (isDebt ? ' red' : '') + '">' + PF.formatShort(s.byCat[c.key]) + '</span>' +
+          '<div class="section-right">' +
+          (exSum > 0 ? '<span class="section-ex">제외 ' + PF.formatShort(exSum) + '</span>' : '') +
+          '<span class="section-total' + (isDebt ? ' red' : '') + '">' + PF.formatShort(s.byCat[c.key]) + '</span>' +
           '<button type="button" class="add-btn" data-action="add-asset" data-cat="' + c.key + '" aria-label="' + esc(c.label) + ' 항목 추가">+</button></div>' +
         '</div>' +
         '<div class="card list">' +
@@ -253,7 +393,8 @@
         '</section>';
     });
 
-    html += '<p class="hint">항목을 누르면 이름 · 금액을 고치거나 삭제할 수 있어요.</p>';
+    html += '<p class="hint">금액 낮은 순으로 보여 줘요. 항목을 누르면 이름 · 금액을 고치거나 삭제할 수 있고,' +
+      ' 오른쪽 <b>제외</b> 버튼으로 자산현황 합계에서 빼 둘 수 있어요.</p>';
     return html;
   }
 
@@ -301,8 +442,10 @@
 
   function flowRow(it, t) {
     var amt = PF.toAmount(it.amount);
+    var d = PF.normalizeDate(it.date);
     return '<button type="button" class="row" data-action="edit-flow" data-id="' + esc(it.id) + '">' +
-      '<span class="row-main"><span class="row-name">' + esc(it.name) + '</span></span>' +
+      '<span class="row-main"><span class="row-name">' + esc(it.name) + '</span>' +
+      '<span class="row-sub' + (d ? '' : ' faint') + '">' + (d ? PF.dateLabel(d) : '날짜 없음') + '</span></span>' +
       '<span class="row-amt' + (amt === 0 ? ' zero' : '') + '">' + PF.formatWon(amt) + '</span>' +
       '</button>';
   }
@@ -445,6 +588,28 @@
       quickRowHTML() + '</div>';
   }
 
+  function excludeFieldHTML(checked, visible) {
+    return '<div class="field exclude-field" id="f-exclude-field"' + (visible ? '' : ' style="display:none"') + '>' +
+      '<label class="switch-row" for="f-exclude">' +
+      '<span class="switch-text">' +
+      '<span class="switch-title">자산현황 합계에서 제외</span>' +
+      '<span class="switch-desc">연금·장기자산처럼 기입만 해 두고 총자산·순자산에서 뺄 때</span></span>' +
+      '<input type="checkbox" id="f-exclude" class="switch-input"' + (checked ? ' checked' : '') + '>' +
+      '<span class="switch" aria-hidden="true"></span>' +
+      '</label></div>';
+  }
+
+  function defaultFlowDate() {
+    if (ui.selDate && ui.selDate.slice(0, 7) === ui.month) { return ui.selDate; }
+    if (ui.month === PF.monthKey()) { return PF.dateKey(); }
+    return '';
+  }
+
+  function monthLastDay() {
+    var d = PF.daysInMonth(ui.month);
+    return ui.month + '-' + (d < 10 ? '0' : '') + d;
+  }
+
   function openAssetSheet(id) {
     var item = id ? PF.findItem(state.assets, id) : null;
     var cat = item ? item.cat : (ui.sheetCat || 'cash');
@@ -461,6 +626,7 @@
       '<input id="f-name" class="input" type="text" maxlength="24" autocomplete="off" placeholder="예) 입출금 통장" value="' + esc(item ? item.name : '') + '">' +
       '</div>' +
       amountFieldHTML(item ? item.amount : 0) +
+      excludeFieldHTML(item ? item.excludeFromTotal === true : false, cat !== 'debt') +
       '<div class="sheet-actions">' +
       '<button type="button" class="btn primary" data-action="save-asset" data-id="' + (item ? esc(item.id) : '') + '">' + (item ? '수정 완료' : '추가하기') + '</button>' +
       (item ? '<button type="button" class="btn danger-ghost" data-action="ask-delete-asset" data-id="' + esc(item.id) + '">삭제</button>' : '') +
@@ -473,6 +639,7 @@
     var item = id ? PF.findItem(m.items, id) : null;
     var type = item ? item.type : (preset && preset.type ? preset.type : (ui.sheetType || 'variable'));
     var name = item ? item.name : (preset && preset.name ? preset.name : '');
+    var date = item ? PF.normalizeDate(item.date) : (preset && preset.date ? preset.date : defaultFlowDate());
     if (!item) { ui.sheetType = type; }
     var typeLabel = '';
     PF.FLOW_TYPES.forEach(function (t) { if (t.key === type) { typeLabel = t.label; } });
@@ -482,6 +649,10 @@
       (item
         ? '<div class="static-value">' + esc(typeLabel) + '</div>'
         : chipsHTML('f-type', PF.FLOW_TYPES, type, 'type')) +
+      '</div>' +
+      '<div class="field"><label class="field-label" for="f-date">날짜</label>' +
+      '<input id="f-date" class="input date-input" type="date" min="' + ui.month + '-01" max="' + monthLastDay() + '" value="' + esc(date) + '">' +
+      '<p class="field-help">비워 두면 달력에는 나오지 않고 월 합계에만 들어가요.</p>' +
       '</div>' +
       '<div class="field"><label class="field-label" for="f-name">항목</label>' +
       '<input id="f-name" class="input" type="text" maxlength="24" autocomplete="off" placeholder="예) 식비 · 외식" value="' + esc(name) + '">' +
@@ -616,6 +787,8 @@
 
   function moveMonth(delta) {
     ui.month = PF.shiftMonth(ui.month, delta);
+    ui.selDate = ui.month === PF.monthKey() ? PF.dateKey() : null;
+    ui.undated = false;
     render();
   }
 
@@ -637,7 +810,28 @@
 
       case 'month-now':
         ui.month = PF.monthKey();
+        ui.selDate = PF.dateKey();
+        ui.undated = false;
         render();
+        break;
+
+      case 'pick-day': {
+        var pickedDate = PF.normalizeDate(node.getAttribute('data-date'));
+        if (!pickedDate) { break; }
+        ui.selDate = pickedDate;
+        ui.undated = false;
+        render();
+        break;
+      }
+
+      case 'toggle-undated':
+        ui.undated = !ui.undated;
+        render();
+        break;
+
+      case 'add-day-flow':
+        ui.sheetType = 'variable';
+        openFlowSheet(null, { type: 'variable', date: PF.normalizeDate(node.getAttribute('data-date')) || defaultFlowDate() });
         break;
 
       case 'pick': {
@@ -646,7 +840,13 @@
         var box = node.parentNode;
         qsa('.chip', box).forEach(function (c) { c.classList.remove('is-on'); });
         node.classList.add('is-on');
-        if (attr === 'cat') { ui.sheetCat = value; } else { ui.sheetType = value; }
+        if (attr === 'cat') {
+          ui.sheetCat = value;
+          var exField = el('f-exclude-field');
+          if (exField) { exField.style.display = (value === 'debt') ? 'none' : ''; }
+        } else {
+          ui.sheetType = value;
+        }
         break;
       }
 
@@ -677,15 +877,29 @@
         var onChip = document.querySelector('#f-cat .chip.is-on');
         var cat = onChip ? onChip.getAttribute('data-value') : (existing ? existing.cat : 'cash');
         var amount = PF.toAmount(amountEl ? amountEl.value : '');
+        var exEl = el('f-exclude');
+        var exclude = cat !== 'debt' && !!(exEl && exEl.checked);
         if (id) {
-          PF.updateItem(state.assets, id, { cat: cat, name: name.slice(0, 30), amount: amount });
+          PF.updateItem(state.assets, id, { cat: cat, name: name.slice(0, 30), amount: amount, excludeFromTotal: exclude });
         } else {
-          state.assets.push({ id: PF.newId('a'), cat: cat, name: name.slice(0, 30), amount: amount });
+          state.assets.push({ id: PF.newId('a'), cat: cat, name: name.slice(0, 30), amount: amount, excludeFromTotal: exclude });
         }
         saveState();
         closeSheet();
         render();
         toast(id ? '수정했어요' : '추가했어요');
+        break;
+      }
+
+      case 'toggle-exclude': {
+        var exId = node.getAttribute('data-id');
+        var exItem = PF.findItem(state.assets, exId);
+        if (!exItem || exItem.cat === 'debt') { break; }
+        var nowExcluded = !PF.isExcluded(exItem);
+        exItem.excludeFromTotal = nowExcluded;
+        saveState();
+        render();
+        toast(nowExcluded ? '자산현황 합계에서 뺐어요' : '다시 자산현황에 넣었어요');
         break;
       }
 
@@ -718,7 +932,6 @@
           name: node.getAttribute('data-name') || ''
         });
         break;
-
       case 'edit-flow':
         openFlowSheet(node.getAttribute('data-id'));
         break;
@@ -734,13 +947,16 @@
         }
         var fId = node.getAttribute('data-id');
         var typeChip = document.querySelector('#f-type .chip.is-on');
+        var fDateEl = el('f-date');
+        var fDate = PF.normalizeDate(fDateEl ? fDateEl.value : '');
+        if (fDate && fDate.slice(0, 7) !== ui.month) { fDate = ''; }
         var month = PF.ensureMonth(state.months, ui.month);
         var fAmount = PF.toAmount(fAmountEl ? fAmountEl.value : '');
         if (fId) {
-          PF.updateItem(month.items, fId, { name: fName.slice(0, 30), amount: fAmount });
+          PF.updateItem(month.items, fId, { name: fName.slice(0, 30), amount: fAmount, date: fDate });
         } else {
           var tChip = typeChip ? typeChip.getAttribute('data-value') : (ui.sheetType || 'variable');
-          month.items.push({ id: PF.newId('m'), type: tChip, name: fName.slice(0, 30), amount: fAmount });
+          month.items.push({ id: PF.newId('m'), type: tChip, name: fName.slice(0, 30), date: fDate, amount: fAmount });
         }
         saveState();
         closeSheet();
@@ -792,7 +1008,7 @@
         }
         var target = PF.ensureMonth(state.months, ui.month);
         var doCopy = function () {
-          var res = PF.copyItems(prev.items, target.items);
+          var res = PF.copyItems(prev.items, target.items, ui.month);
           saveState();
           closeSheet();
           render();

@@ -2,7 +2,7 @@
  * 캐시를 먼저 보여 주고(빠른 실행) 뒤에서 최신 파일로 조용히 갱신한다.
  * 사용자 기록(localStorage)은 여기서 다루지 않는다.
  */
-var CACHE = 'pf-cache-v1.0.3';
+var CACHE = 'pf-cache-v1.1.0';
 var ASSETS = [
   './',
   './index.html',

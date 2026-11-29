@@ -8,7 +8,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var APP_VERSION = '1.0.0';
+  var APP_VERSION = '1.1.0';
 
   var ASSET_CATS = [
     { key: 'cash', label: '현금성', color: '#3182F6' },
@@ -81,6 +81,26 @@
     return (frac * 100).toFixed(d) + '%';
   }
 
+  function trimOne(x) {
+    var r = Math.round(x * 10) / 10;
+    return String(r).replace(/\.0$/, '');
+  }
+
+  /** 달력 칸용 아주 짧은 금액: 3.2만 / 15만 / 500만 / 1.2억 / 8,500 */
+  function formatCompactAmount(v) {
+    var n = toAmount(v);
+    if (n === 0) { return '0'; }
+    if (n >= 100000000) {
+      var eok = n / 100000000;
+      return (eok < 10 ? trimOne(eok) : String(Math.round(eok))) + '억';
+    }
+    if (n >= 10000) {
+      var man = n / 10000;
+      return (man < 10 ? trimOne(man) : String(Math.round(man))) + '만';
+    }
+    return formatMoney(n);
+  }
+
   /* ---------- 날짜 ---------- */
 
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
@@ -108,6 +128,54 @@
   function monthLabel(key) {
     var p = parseMonthKey(key);
     return p ? p.year + '년 ' + p.month + '월' : '';
+  }
+
+  /** 오늘 날짜 키 'YYYY-MM-DD' */
+  function dateKey(d) {
+    var date = d instanceof Date ? d : new Date();
+    return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate());
+  }
+
+  /** 실제로 있는 날짜인지 ('2026-02-30' 같은 값 거부) */
+  function isValidDateKey(v) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v == null ? '' : v));
+    if (!m) { return false; }
+    var y = parseInt(m[1], 10), mo = parseInt(m[2], 10), day = parseInt(m[3], 10);
+    if (y < 1900 || y > 2200 || mo < 1 || mo > 12 || day < 1 || day > 31) { return false; }
+    var dt = new Date(y, mo - 1, day);
+    return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === day;
+  }
+
+  function normalizeDate(v) {
+    return isValidDateKey(v) ? String(v) : '';
+  }
+
+  /** '2026-11-27' → '11월 27일' */
+  function dateLabel(key) {
+    var m = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(key == null ? '' : key));
+    if (!m) { return ''; }
+    return parseInt(m[1], 10) + '월 ' + parseInt(m[2], 10) + '일';
+  }
+
+  var WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+  function weekdayLabel(key) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key == null ? '' : key));
+    if (!m) { return ''; }
+    var dt = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+    return WEEKDAYS[dt.getDay()];
+  }
+
+  /** 그 달의 일수 */
+  function daysInMonth(key) {
+    var p = parseMonthKey(key);
+    return p ? new Date(p.year, p.month, 0).getDate() : 0;
+  }
+
+  /** 그 달 1일의 요일 (0=일요일) */
+  function firstWeekdayOfMonth(key) {
+    var p = parseMonthKey(key);
+    return p ? new Date(p.year, p.month - 1, 1).getDay() : 0;
   }
 
   /* ---------- id ---------- */
@@ -154,27 +222,92 @@
     return out;
   }
 
+  /** 금액 낮은 순(오름차순) 사본. 같으면 이름 순. */
+  function sortByAmountAsc(list) {
+    var arr = (list || []).slice();
+    arr.sort(function (a, b) {
+      var d = toAmount(a && a.amount) - toAmount(b && b.amount);
+      if (d !== 0) { return d; }
+      var an = String((a && a.name) || ''), bn = String((b && b.name) || '');
+      return an < bn ? -1 : (an > bn ? 1 : 0);
+    });
+    return arr;
+  }
+
+  /** 자산현황 합계에서 빼 둔 항목인지 */
+  function isExcluded(it) {
+    return !!(it && it.excludeFromTotal === true);
+  }
+
   /* ---------- 집계 ---------- */
 
+  /** 자산 요약. excludeFromTotal === true 인 자산은 합계·분류별 금액·차트에서 빠진다. */
   function assetSummary(assets) {
-    var byCat = {};
-    ASSET_CATS.forEach(function (c) { byCat[c.key] = 0; });
-    var totalAssets = 0, totalDebt = 0;
+    var byCat = {}, byCatExcluded = {};
+    ASSET_CATS.forEach(function (c) { byCat[c.key] = 0; byCatExcluded[c.key] = 0; });
+    var totalAssets = 0, totalDebt = 0, excluded = 0, excludedCount = 0;
     (assets || []).forEach(function (it) {
       if (!it) { return; }
       var cat = Object.prototype.hasOwnProperty.call(byCat, it.cat) ? it.cat : 'cash';
       var amt = toAmount(it.amount);
+      if (cat === 'debt') {
+        byCat.debt += amt;
+        totalDebt += amt;
+        return;
+      }
+      if (isExcluded(it)) {
+        byCatExcluded[cat] += amt;
+        excluded += amt;
+        excludedCount += 1;
+        return;
+      }
       byCat[cat] += amt;
-      if (cat === 'debt') { totalDebt += amt; } else { totalAssets += amt; }
+      totalAssets += amt;
     });
     return {
       byCat: byCat,
+      byCatExcluded: byCatExcluded,
       assets: totalAssets,
       debt: totalDebt,
       net: totalAssets - totalDebt,
       debtRatio: ratio(totalDebt, totalAssets),
+      excluded: excluded,
+      excludedCount: excludedCount,
       count: (assets || []).length
     };
+  }
+
+  /** 날짜별 지출·수입·저축 합계와 날짜 없는 내역
+   *  monthKey 를 주면 그 달 밖의 날짜는 '날짜 없음'으로 묶는다. */
+  function dayTotals(month, monthKeyValue) {
+    var byDate = {}, undated = [];
+    ((month && month.items) || []).forEach(function (it) {
+      if (!it) { return; }
+      var date = normalizeDate(it.date);
+      if (date && monthKeyValue && date.slice(0, 7) !== monthKeyValue) { date = ''; }
+      if (!date) { undated.push(it); return; }
+      if (!byDate[date]) { byDate[date] = { date: date, expense: 0, income: 0, saving: 0, count: 0 }; }
+      var amt = toAmount(it.amount);
+      if (it.type === 'income') { byDate[date].income += amt; }
+      else if (it.type === 'saving') { byDate[date].saving += amt; }
+      else { byDate[date].expense += amt; }
+      byDate[date].count += 1;
+    });
+    return { byDate: byDate, undated: undated };
+  }
+
+  /** 특정 날짜의 내역 (지출 → 저축 → 수입 순, 같으면 입력 순서) */
+  function itemsOnDate(items, date) {
+    var order = { fixed: 0, variable: 1, saving: 2, income: 3 };
+    var out = [];
+    (items || []).forEach(function (it) {
+      if (it && normalizeDate(it.date) === date) { out.push(it); }
+    });
+    out.sort(function (a, b) {
+      var d = (order[a.type] == null ? 9 : order[a.type]) - (order[b.type] == null ? 9 : order[b.type]);
+      return d;
+    });
+    return out;
   }
 
   function monthSummary(month) {
@@ -233,11 +366,13 @@
     return months[key];
   }
 
-  /** 지난 달 항목을 이번 달로 복사 (같은 분류+이름은 건너뜀) */
-  function copyItems(fromItems, toItems) {
+  /** 지난 달 항목을 이번 달로 복사 (같은 분류+이름은 건너뜀)
+   *  targetMonth 를 주면 날짜의 '일'을 그 달 같은 날로 옮긴다. */
+  function copyItems(fromItems, toItems, targetMonth) {
     var src = fromItems || [], dst = toItems || [];
     var added = 0, skipped = 0;
     var seen = {};
+    var lastDay = targetMonth ? daysInMonth(targetMonth) : 0;
     dst.forEach(function (it) {
       if (!it) { return; }
       seen[it.type + '|' + String(it.name || '').trim()] = true;
@@ -246,7 +381,13 @@
       if (!it || !String(it.name || '').trim()) { skipped += 1; return; }
       var key = it.type + '|' + String(it.name || '').trim();
       if (seen[key]) { skipped += 1; return; }
-      dst.push({ id: newId('c'), type: it.type, name: it.name, amount: toAmount(it.amount) });
+      var date = '';
+      var old = normalizeDate(it.date);
+      if (targetMonth && old && lastDay) {
+        var day = Math.min(parseInt(old.slice(8, 10), 10), lastDay);
+        date = targetMonth + '-' + pad2(day);
+      }
+      dst.push({ id: newId('c'), type: it.type, name: it.name, date: date, amount: toAmount(it.amount) });
       seen[key] = true;
       added += 1;
     });
@@ -274,7 +415,7 @@
     var list = [];
     DEFAULT_ITEMS.forEach(function (pair) {
       pair[1].forEach(function (name, i) {
-        list.push({ id: 'seed-' + pair[0] + '-' + i, cat: pair[0], name: name, amount: 0 });
+        list.push({ id: 'seed-' + pair[0] + '-' + i, cat: pair[0], name: name, amount: 0, excludeFromTotal: false });
       });
     });
     var now = new Date().toISOString();
@@ -317,7 +458,10 @@
       }
       var id = typeof it.id === 'string' && it.id && !seenIds[it.id] ? it.id : newId('a');
       seenIds[id] = true;
-      out.assets.push({ id: id, cat: cat, name: cleanName(it.name, '이름 없음'), amount: toAmount(it.amount) });
+      out.assets.push({
+        id: id, cat: cat, name: cleanName(it.name, '이름 없음'), amount: toAmount(it.amount),
+        excludeFromTotal: it.excludeFromTotal === true
+      });
     });
     var months = (data.months && typeof data.months === 'object') ? data.months : {};
     Object.keys(months).forEach(function (key) {
@@ -332,7 +476,9 @@
         }
         var id = typeof it.id === 'string' && it.id && !seenIds[it.id] ? it.id : newId('m');
         seenIds[id] = true;
-        items.push({ id: id, type: type, name: cleanName(it.name, '이름 없음'), amount: toAmount(it.amount) });
+        var date = normalizeDate(it.date);
+        if (date && date.slice(0, 7) !== key) { date = ''; }
+        items.push({ id: id, type: type, name: cleanName(it.name, '이름 없음'), date: date, amount: toAmount(it.amount) });
       });
       out.months[key] = { budget: toAmount(m.budget), items: items };
     });
@@ -359,45 +505,51 @@
 
   function csvAssets(state) {
     var s = assetSummary(state && state.assets);
-    var rows = [['구분', '분류', '항목', '금액', '비중(%)']];
+    var rows = [['구분', '분류', '항목', '금액', '비중(%)', '자산현황 제외']];
     ASSET_CATS.forEach(function (c) {
-      filterBy(state && state.assets, 'cat', c.key).forEach(function (it) {
-        var whole = c.key === 'debt' ? s.debt : s.assets;
+      var isDebt = c.key === 'debt';
+      var whole = isDebt ? s.debt : s.assets;
+      sortByAmountAsc(filterBy(state && state.assets, 'cat', c.key)).forEach(function (it) {
+        var ex = !isDebt && isExcluded(it);
         rows.push([
-          c.key === 'debt' ? '부채' : '자산', c.label, it.name || '', toAmount(it.amount),
-          (ratio(toAmount(it.amount), whole) * 100).toFixed(1)
+          isDebt ? '부채' : '자산', c.label, it.name || '', toAmount(it.amount),
+          ex ? '' : (ratio(toAmount(it.amount), whole) * 100).toFixed(1),
+          ex ? 'Y' : ''
         ]);
       });
     });
     rows.push([]);
-    rows.push(['합계', '총자산', '', s.assets, s.assets > 0 ? '100.0' : '0.0']);
-    rows.push(['합계', '총부채', '', s.debt, '']);
-    rows.push(['합계', '순자산', '', s.net, '']);
-    rows.push(['합계', '부채비율', '', formatPercent(s.debtRatio), '']);
+    rows.push(['합계', '총자산', '', s.assets, s.assets > 0 ? '100.0' : '0.0', '']);
+    rows.push(['합계', '총부채', '', s.debt, '', '']);
+    rows.push(['합계', '순자산', '', s.net, '', '']);
+    rows.push(['합계', '부채비율', '', formatPercent(s.debtRatio), '', '']);
+    if (s.excludedCount > 0) {
+      rows.push(['합계', '자산현황 제외', '', s.excluded, '', 'Y']);
+    }
     return csvRows(rows);
   }
 
   function csvMonthly(state) {
-    var rows = [['월', '분류', '항목', '금액']];
+    var rows = [['월', '날짜', '분류', '항목', '금액']];
     var months = Object.keys((state && state.months) || {}).sort().reverse();
     months.forEach(function (key) {
       var m = state.months[key] || {};
       var label = monthLabel(key);
-      rows.push([label, '[예산]', '목표 예산', toAmount(m.budget)]);
+      rows.push([label, '', '[예산]', '목표 예산', toAmount(m.budget)]);
       FLOW_TYPES.forEach(function (t) {
         filterBy(m.items, 'type', t.key).forEach(function (it) {
-          rows.push([label, t.tag, it.name || '', toAmount(it.amount)]);
+          rows.push([label, normalizeDate(it.date), t.tag, it.name || '', toAmount(it.amount)]);
         });
       });
       var s = monthSummary(m);
-      rows.push([label, '[요약]', '총 수입', s.income]);
-      rows.push([label, '[요약]', '총 지출', s.expense]);
-      rows.push([label, '[요약]', '총 저축·투자', s.saving]);
-      rows.push([label, '[요약]', '월 잔액', s.balance]);
-      rows.push([label, '[요약]', '저축률', formatPercent(s.savingRate)]);
+      rows.push([label, '', '[요약]', '총 수입', s.income]);
+      rows.push([label, '', '[요약]', '총 지출', s.expense]);
+      rows.push([label, '', '[요약]', '총 저축·투자', s.saving]);
+      rows.push([label, '', '[요약]', '월 잔액', s.balance]);
+      rows.push([label, '', '[요약]', '저축률', formatPercent(s.savingRate)]);
       rows.push([]);
     });
-    if (!months.length) { rows.push(['기록 없음', '', '', '']); }
+    if (!months.length) { rows.push(['기록 없음', '', '', '', '']); }
     return csvRows(rows);
   }
 
@@ -413,18 +565,30 @@
     formatWon: formatWon,
     formatShort: formatShort,
     formatPercent: formatPercent,
+    formatCompactAmount: formatCompactAmount,
     monthKey: monthKey,
     parseMonthKey: parseMonthKey,
     shiftMonth: shiftMonth,
     monthLabel: monthLabel,
+    dateKey: dateKey,
+    isValidDateKey: isValidDateKey,
+    normalizeDate: normalizeDate,
+    dateLabel: dateLabel,
+    weekdayLabel: weekdayLabel,
+    daysInMonth: daysInMonth,
+    firstWeekdayOfMonth: firstWeekdayOfMonth,
     newId: newId,
     findItem: findItem,
     indexOfItem: indexOfItem,
     updateItem: updateItem,
     removeItem: removeItem,
     filterBy: filterBy,
+    sortByAmountAsc: sortByAmountAsc,
+    isExcluded: isExcluded,
     assetSummary: assetSummary,
     monthSummary: monthSummary,
+    dayTotals: dayTotals,
+    itemsOnDate: itemsOnDate,
     donutSegments: donutSegments,
     emptyMonth: emptyMonth,
     ensureMonth: ensureMonth,
