@@ -509,6 +509,7 @@
       '<div class="card list">' +
       settingRow('JSON으로 내보내기', '모든 기록을 파일로 저장 · 복원용', 'export-json') +
       settingRow('JSON 불러오기', '백업 파일로 되돌리기', 'import-json') +
+      settingRow('카드 내역만 추가', '명세서 정리 파일을 기존 기록에 더하기', 'import-add-json') +
       settingRow('백업 내용 복사', '텍스트로 복사해 두기', 'copy-json') +
       '</div></section>';
 
@@ -748,6 +749,39 @@
           saveState();
           render();
           toast('백업을 불러왔어요');
+        }
+      });
+    };
+    reader.onerror = function () { toast('파일을 읽지 못했어요'); };
+    reader.readAsText(file);
+  }
+
+  /* 카드 내역처럼 '더하기만' 하는 파일: 지금 기록은 그대로 두고 겹치지 않는 항목만 넣는다. */
+  function handleAddFile(file) {
+    if (!file) { return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var parsed = null;
+      try {
+        parsed = PF.parseState(String(reader.result || ''));
+      } catch (err) {
+        toast(err && err.message ? err.message : '파일을 읽을 수 없어요');
+        return;
+      }
+      var count = PF.countNewItems(state, parsed);
+      if (!count) {
+        toast('더할 새 내역이 없어요 (이미 들어 있음)');
+        return;
+      }
+      openConfirm({
+        title: '내역 ' + count + '건을 더할까요?',
+        message: '지금 있는 자산 · 가계부 기록은 그대로 두고 새 내역만 더해요.',
+        confirmLabel: '더하기',
+        onConfirm: function () {
+          var added = PF.mergeState(state, parsed);
+          saveState();
+          render();
+          toast(added + '건을 더했어요');
         }
       });
     };
@@ -1051,6 +1085,12 @@
         break;
       }
 
+      case 'import-add-json': {
+        var addInput = el('import-add-file');
+        if (addInput) { addInput.click(); }
+        break;
+      }
+
       case 'reset-all':
         openConfirm({
           title: '모든 기록을 지울까요?',
@@ -1106,6 +1146,15 @@
         var file = e.target.files && e.target.files[0];
         e.target.value = '';
         handleImportFile(file);
+      });
+    }
+
+    var addInput = el('import-add-file');
+    if (addInput) {
+      addInput.addEventListener('change', function (e) {
+        var file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        handleAddFile(file);
       });
     }
 

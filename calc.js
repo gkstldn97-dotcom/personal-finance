@@ -8,7 +8,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var APP_VERSION = '1.1.0';
+  var APP_VERSION = '1.1.1';
 
   var ASSET_CATS = [
     { key: 'cash', label: '현금성', color: '#3182F6' },
@@ -485,6 +485,66 @@
     return out;
   }
 
+  /** 현재 상태에 다른 백업의 항목을 더한다(같은 항목은 건너뜀). 더한 건수를 돌려준다. */
+  function sigKey(month, it) {
+    return month + '|' + it.type + '|' + it.date + '|' + it.name + '|' + toAmount(it.amount);
+  }
+
+  /** mergeState로 새로 더해질 건수(상태는 바꾸지 않는다). */
+  function countNewItems(current, incoming) {
+    if (!current || !incoming) { return 0; }
+    var seen = {};
+    Object.keys(current.months || {}).forEach(function (k) {
+      (current.months[k].items || []).forEach(function (it) { seen[sigKey(k, it)] = true; });
+    });
+    var n = 0;
+    Object.keys(incoming.months || {}).forEach(function (k) {
+      (incoming.months[k].items || []).forEach(function (it) {
+        var key = sigKey(k, it);
+        if (seen[key]) { return; }
+        seen[key] = true;
+        n++;
+      });
+    });
+    var ids = {};
+    (current.assets || []).forEach(function (a) { ids[a.id] = true; });
+    (incoming.assets || []).forEach(function (a) {
+      if (ids[a.id]) { return; }
+      ids[a.id] = true;
+      n++;
+    });
+    return n;
+  }
+
+  function mergeState(current, incoming) {
+    if (!current || !incoming) { return 0; }
+    if (!Array.isArray(current.assets)) { current.assets = []; }
+    if (!current.months || typeof current.months !== 'object') { current.months = {}; }
+    var added = 0;
+    var assetIds = {};
+    current.assets.forEach(function (a) { assetIds[a.id] = true; });
+    (Array.isArray(incoming.assets) ? incoming.assets : []).forEach(function (a) {
+      if (assetIds[a.id]) { return; }
+      assetIds[a.id] = true;
+      current.assets.push(a);
+    });
+    var seen = {};
+    Object.keys(current.months).forEach(function (k) {
+      (current.months[k].items || []).forEach(function (it) { seen[sigKey(k, it)] = true; });
+    });
+    Object.keys(incoming.months || {}).forEach(function (k) {
+      if (!current.months[k]) { current.months[k] = { budget: 0, items: [] }; }
+      (incoming.months[k].items || []).forEach(function (it) {
+        var key = sigKey(k, it);
+        if (seen[key]) { return; }
+        seen[key] = true;
+        current.months[k].items.push(it);
+        added++;
+      });
+    });
+    return added;
+  }
+
   /* ---------- 내보내기 ---------- */
 
   function toJSON(state) {
@@ -595,6 +655,8 @@
     copyItems: copyItems,
     defaultState: defaultState,
     parseState: parseState,
+    mergeState: mergeState,
+    countNewItems: countNewItems,
     toJSON: toJSON,
     csvAssets: csvAssets,
     csvMonthly: csvMonthly,
